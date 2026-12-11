@@ -1,0 +1,67 @@
+name: Build CASHIER v2 APK and Play Bundle
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout project
+        uses: actions/checkout@v4
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - name: Generate Android project
+        run: flutter create --platforms=android --org com.mz --project-name cashier .
+      - name: Apply CASHIER branding and MZ launcher icon
+        shell: bash
+        run: |
+          mkdir -p android/app/src/main/res/drawable
+          cat > android/app/src/main/res/drawable/ic_launcher_mz.xml <<'EOF'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp" android:height="108dp"
+              android:viewportWidth="108" android:viewportHeight="108">
+              <path android:fillColor="#10243D" android:pathData="M0,0h108v108h-108z"/>
+              <path android:fillColor="#10B8B0" android:pathData="M18,27h9l9,38h43l11,-28h-55l-2,-8h68l-16,44h-55z"/>
+              <path android:fillColor="#FFFFFF" android:pathData="M39,45h43v6h-43zM42,56h36v5h-36z"/>
+              <path android:fillColor="#10B8B0" android:pathData="M42,75a6,6 0,1 0,12 0a6,6 0,1 0,-12 0M72,75a6,6 0,1 0,12 0a6,6 0,1 0,-12 0"/>
+          </vector>
+          EOF
+          # Remove Flutter's default launcher icon everywhere, including the
+          # adaptive-icon XML, so the launcher cannot fall back to it.
+          rm -rf android/app/src/main/res/mipmap-anydpi-v26
+          rm -f android/app/src/main/res/mipmap-*/ic_launcher*.png
+          sed -i 's#android:label="cashier"#android:label="CASHIER"#' android/app/src/main/AndroidManifest.xml
+          sed -i 's#android:icon="@mipmap/ic_launcher"#android:icon="@drawable/ic_launcher_mz"#' android/app/src/main/AndroidManifest.xml
+          sed -i 's#android:roundIcon="@mipmap/ic_launcher_round"#android:roundIcon="@drawable/ic_launcher_mz"#' android/app/src/main/AndroidManifest.xml
+          # Fail the build loudly if the branding did not apply.
+          grep -q 'android:label="CASHIER"' android/app/src/main/AndroidManifest.xml
+          grep -q 'android:icon="@drawable/ic_launcher_mz"' android/app/src/main/AndroidManifest.xml
+          grep -q 'android:roundIcon="@drawable/ic_launcher_mz"' android/app/src/main/AndroidManifest.xml
+          test -f android/app/src/main/res/drawable/ic_launcher_mz.xml
+          test ! -d android/app/src/main/res/mipmap-anydpi-v26
+      - name: Get dependencies
+        run: flutter pub get
+      - name: Analyze Flutter code
+        run: flutter analyze --no-fatal-infos
+      - name: Build APK
+        run: flutter build apk --release
+      - name: Build Google Play App Bundle
+        run: flutter build appbundle --release
+      - name: Upload Android builds
+        uses: actions/upload-artifact@v4
+        with:
+          name: CASHIER-V2-ANDROID-RELEASE
+          path: |
+            build/app/outputs/flutter-apk/app-release.apk
+            build/app/outputs/bundle/release/app-release.aab
